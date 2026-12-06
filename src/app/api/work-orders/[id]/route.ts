@@ -55,6 +55,10 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
 
 		if (body.poNumber !== undefined) data.poNumber = body.poNumber || null;
 
+		if (body.customerWoNumber !== undefined) data.customerWoNumber = body.customerWoNumber || null;
+
+		if (body.customerWoDate !== undefined) data.customerWoDate = body.customerWoDate ? new Date(body.customerWoDate) : null;
+
 		if (body.poDate !== undefined) data.poDate = body.poDate ? new Date(body.poDate) : null;
 
 		if (body.startDate !== undefined) data.startDate = body.startDate ? new Date(body.startDate) : null;

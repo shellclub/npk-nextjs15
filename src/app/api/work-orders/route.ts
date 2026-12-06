@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import prisma from '@/lib/prisma';
+import { nextWoNumber } from '@/lib/work-order-number';
 
 // GET /api/work-orders — List all work orders
 export async function GET(request: NextRequest) {
@@ -69,26 +70,8 @@ export async function POST(request: NextRequest) {
 	try {
 		const body = await request.json();
 
-		// Generate WO number: WO-YYMMDD-XXX
 		const now = new Date();
-		const yy = String(now.getFullYear()).slice(-2);
-		const mm = String(now.getMonth() + 1).padStart(2, '0');
-		const dd = String(now.getDate()).padStart(2, '0');
-		const prefix = `WO-${yy}${mm}${dd}`;
-
-		const lastWO = await prisma.workOrder.findFirst({
-			where: { woNumber: { startsWith: prefix } },
-			orderBy: { woNumber: 'desc' }
-		});
-
-		let seq = 1;
-
-		if (lastWO) {
-			const lastSeq = parseInt(lastWO.woNumber.split('-').pop() || '0', 10);
-			seq = lastSeq + 1;
-		}
-
-		const woNumber = `${prefix}-${String(seq).padStart(3, '0')}`;
+		const woNumber = await nextWoNumber(prisma, now);
 
 		// Resolve creator ID
 		let createdById = body.createdById;
@@ -114,6 +97,8 @@ export async function POST(request: NextRequest) {
 		const workOrder = await prisma.workOrder.create({
 			data: {
 				woNumber: body.woNumber || woNumber,
+				customerWoNumber: body.customerWoNumber || null,
+				customerWoDate: body.customerWoDate ? new Date(body.customerWoDate) : null,
 				poNumber: body.poNumber || null,
 				poDate: body.poDate ? new Date(body.poDate) : null,
 				quotationId: body.quotationId || null,

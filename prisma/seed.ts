@@ -875,6 +875,21 @@ async function main() {
       create: { ...s, appliesTo: 'QUOTATION' },
     });
   }
+  // ตัวเลือกสถานะของช่อง WO / PO ลูกค้า (ตั้งค่าเพิ่มได้ที่หน้าตั้งค่าสถานะ) — update: {} เพื่อไม่ทับที่แก้ไว้
+  const customerRefDefaults: Record<string, string[]> = {
+    CUSTOMER_WO: ['เลขาจ่าย', 'is complete', 'จ่ายเงินสด', 'รอ', 'ยกเลิก'],
+    CUSTOMER_PO: ['RFM', 'DM ตรวจงาน', 'รับงาน'],
+  };
+  for (const [appliesTo, names] of Object.entries(customerRefDefaults)) {
+    for (const [i, name] of names.entries()) {
+      const code = `OPT_${i + 1}`;
+      await prisma.workOrderStatusConfig.upsert({
+        where: { code_appliesTo: { code, appliesTo } },
+        update: {},
+        create: { name, code, appliesTo, sortOrder: i + 1 },
+      });
+    }
+  }
   console.log('✅ WorkOrderStatusConfig:', woStatusDefaults.length, 'สถานะ');
 
   // ========================================

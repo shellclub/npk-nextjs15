@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
 import prisma from '@/lib/prisma';
 
-const scopeOf = (v: string | null | undefined) => (v === 'QUOTATION' ? 'QUOTATION' : 'WO');
+const SCOPES = ['WO', 'QUOTATION', 'CUSTOMER_WO', 'CUSTOMER_PO'];
+const scopeOf = (v: string | null | undefined) => (v && SCOPES.includes(v) ? v : 'WO');
 
 // GET /api/work-order-statuses?appliesTo=WO|QUOTATION — List statuses (ค่าเริ่มต้น WO)
 export async function GET(request: NextRequest) {

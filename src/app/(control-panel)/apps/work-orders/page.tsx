@@ -37,8 +37,9 @@ import {
 	TwoLine
 } from '@/components/ui';
 import { useAlert } from '@/components/shared/AlertProvider';
+import { CustomerWoDialog } from '@/components/work-orders/CustomerWoDialog';
 import { WorkOrderDialog } from '@/components/work-orders/WorkOrderDialog';
-import { WORKFLOW_BADGE, isOverdue, type StatusConfig, type WorkOrder } from '@/components/work-orders/types';
+import { WORKFLOW_BADGE, customerWoValue, isOverdue, type StatusConfig, type WorkOrder } from '@/components/work-orders/types';
 import { formatDateShort, formatMoney, monthKey } from '@/lib/format';
 import { sendJson, useApi } from '@/lib/use-api';
 
@@ -53,6 +54,13 @@ const DUE = [
 ];
 
 const poActive = (w: WorkOrder) => (w.purchaseOrders ?? []).filter((p) => p.status !== 'CANCELLED');
+
+/** ยอดก่อน VAT: ใช้ของใบเสนอราคา แต่ถ้าเป็นใบจองเลข (ยอด 0) ให้ใช้ยอดของ WO แทน */
+function beforeVat(w: WorkOrder): number {
+	const qt = Number(w.quotation?.totalAmount ?? 0);
+
+	return qt > 0 ? qt - Number(w.quotation?.vatAmount ?? 0) : Number(w.totalAmount);
+}
 
 /** ขั้นตอนถัดไปของ WO ตามสถานะ/ข้อมูลที่มี */
 function nextStep(w: WorkOrder): { label: string; href?: string; action?: 'assign' | 'pay' } | null {
@@ -99,6 +107,7 @@ function WorkOrdersList() {
 	const [print, setPrint] = useState<WorkOrder | null>(null);
 	const [cancel, setCancel] = useState<WorkOrder | null>(null);
 	const [pay, setPay] = useState<WorkOrder | null>(null);
+	const [custRef, setCustRef] = useState<{ kind: 'WO' | 'PO'; wo: WorkOrder } | null>(null);
 	const [busy, setBusy] = useState(false);
 	const quotationParam = sp.get('quotationId') ?? '';
 
@@ -172,6 +181,29 @@ function WorkOrdersList() {
 		} finally {
 			setBusy(false);
 			setCancel(null);
+		}
+	}
+
+	async function saveCustomerRef(value: string, date: string, notes: string) {
+		if (!custRef) return;
+
+		const { kind, wo } = custRef;
+
+		setBusy(true);
+
+		try {
+			await sendJson(
+				`/api/work-orders/${wo.id}`,
+				'PATCH',
+				kind === 'WO' ? { customerWoNumber: value, customerWoDate: date, notes } : { poNumber: value, poDate: date }
+			);
+			alert.showSuccess('บันทึกข้อมูล', wo.woNumber);
+			setCustRef(null);
+			await refresh();
+		} catch {
+			alert.showError('เกิดข้อผิดพลาด');
+		} finally {
+			setBusy(false);
 		}
 	}
 
@@ -434,49 +466,102 @@ function WorkOrdersList() {
 							empty="ไม่พบงาน WO"
 							columns={[
 								{
-									key: 'wo',
-									header: 'เลขที่ WO',
+									key: 'qt',
+									header: 'เลขที่ใบเสนอราคา',
 									cell: (r) => (
 										<TwoLine
 											title={
 												<Link
 													href={`/apps/work-orders/${r.id}`}
+													className="font-semibold whitespace-nowrap underline"
 													onClick={(e) => e.stopPropagation()}
 												>
-													{r.woNumber}
+													{r.quotation?.quotationNumber ?? '-'}
 												</Link>
 											}
-											sub={formatDateShort(r.date)}
+											sub={r.quotation?.customerGroup.groupName}
 										/>
 									)
 								},
 								{
-									key: 'po',
-									header: 'PO ลูกค้า / อ้างอิง QT',
-									cell: (r) => (
-										<TwoLine
-											title={r.poNumber || '-'}
-											sub={r.quotation?.quotationNumber}
-										/>
-									)
+									key: 'b',
+									header: 'สาขา',
+									cell: (r) => r.branch?.name || r.quotation?.branch?.name || '-'
 								},
 								{
 									key: 'c',
-									header: 'ลูกค้า / งาน',
+									header: 'ชื่อใบเสนอราคา',
 									cell: (r) => (
 										<div>
-											<TwoLine
-												title={r.quotation?.customerGroup.groupName ?? '-'}
-												sub={r.quotation?.projectName || r.description}
-											/>
+											{r.quotation?.projectName || r.description || '-'}
 											{r.workflowType && WORKFLOW_BADGE[r.workflowType] && (
 												<StatusBadge
-													className="mt-1"
+													className="mt-1 block w-fit"
 													label={WORKFLOW_BADGE[r.workflowType].label}
 													tone={WORKFLOW_BADGE[r.workflowType].tone}
 												/>
 											)}
 										</div>
+									)
+								},
+								{
+									key: 'a',
+									header: 'ก่อน VAT',
+									money: true,
+									cell: (r) => <MoneyText value={beforeVat(r)} />
+								},
+								{
+									key: 'wo',
+									header: 'WO',
+									cell: (r) => (
+										<TwoLine
+											title={
+												<button
+													type="button"
+													className="text-primary-ink cursor-pointer whitespace-nowrap underline-offset-2 hover:underline"
+													aria-label={`${customerWoValue(r) ? 'แก้ไข' : 'ระบุ'} WO ลูกค้า ${r.woNumber}`}
+													onClick={(e) => {
+														e.stopPropagation();
+														setCustRef({ kind: 'WO', wo: r });
+													}}
+												>
+													{customerWoValue(r) || <span className="text-ink-muted">+ ระบุ WO</span>}
+												</button>
+											}
+											sub={
+												<Link
+													href={`/apps/work-orders/${r.id}`}
+													className="whitespace-nowrap"
+													onClick={(e) => e.stopPropagation()}
+												>
+													{[customerWoValue(r) === r.woNumber ? null : r.woNumber, formatDateShort(r.customerWoDate ?? r.date)]
+													.filter(Boolean)
+													.join(' · ')}
+												</Link>
+											}
+										/>
+									)
+								},
+								{
+									key: 'po',
+									header: 'PO',
+									cell: (r) => (
+										<TwoLine
+											title={
+												<button
+													type="button"
+													className="text-primary-ink cursor-pointer whitespace-nowrap underline-offset-2 hover:underline"
+													aria-label={`${r.poNumber ? 'แก้ไข' : 'ระบุ'} PO ลูกค้า ${r.woNumber}`}
+													onClick={(e) => {
+														e.stopPropagation();
+														setCustRef({ kind: 'PO', wo: r });
+													}}
+												>
+													{r.poNumber || <span className="text-ink-muted">+ ระบุ PO</span>}
+												</button>
+											}
+											sub={r.poNumber && r.poDate ? formatDateShort(r.poDate) : undefined}
+										/>
 									)
 								},
 								{
@@ -498,12 +583,6 @@ function WorkOrdersList() {
 										) : (
 											<span className="whitespace-nowrap">{formatDateShort(r.endDate)}</span>
 										)
-								},
-								{
-									key: 'a',
-									header: 'มูลค่า',
-									money: true,
-									cell: (r) => <MoneyText value={r.totalAmount} />
 								},
 								{ key: 's', header: 'สถานะ', cell: (r) => badge(r.status) },
 								{
@@ -656,6 +735,13 @@ function WorkOrdersList() {
 
 					if (quotationParam) router.replace('/apps/work-orders');
 				}}
+			/>
+			<CustomerWoDialog
+				kind={custRef?.kind ?? 'WO'}
+				wo={custRef?.wo ?? null}
+				busy={busy}
+				onClose={() => setCustRef(null)}
+				onSave={saveCustomerRef}
 			/>
 			<PrintPreviewDialog
 				open={!!print}

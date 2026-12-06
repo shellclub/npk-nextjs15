@@ -217,7 +217,7 @@ model WorkOrderStatusConfig {
   id          String   @id @default(cuid())
   name        String   // ชื่อสถานะ (เช่น รอดำเนินการ, กำลังดำเนินการ)
   code        String   // CODE เช่น PENDING, IN_PROGRESS (ไม่ซ้ำภายในขอบเขต appliesTo เดียวกัน)
-  appliesTo   String   @default("WO") // ใช้กับ: WO = ใบสั่งงาน, QUOTATION = ใบเสนอราคา
+  appliesTo   String   @default("WO") // ใช้กับ: WO = ใบสั่งงาน, QUOTATION = ใบเสนอราคา, CUSTOMER_WO / CUSTOMER_PO = ตัวเลือกสถานะของช่อง WO / PO ลูกค้า
   color       String   @default("#64748B") // สีของสถานะ
   bgColor     String   @default("#F1F5F9") // สีพื้นหลัง badge
   sortOrder   Int      @default(0) // ลำดับการแสดงผล
@@ -235,7 +235,9 @@ model WorkOrderStatusConfig {
 model WorkOrder {
   id              String           @id @default(cuid())
   woNumber        String           @unique // เลขที่ WO
-  poNumber        String?          // เลข PO จากลูกค้า
+  customerWoNumber String?         // เลข WO ของลูกค้า หรือสถานะ (เช่น รอ, จ่ายเงินสด) — ตัวเลือกตั้งค่าได้ที่ appliesTo = CUSTOMER_WO
+  customerWoDate  DateTime?        // วันที่ของเลข WO ลูกค้า
+  poNumber        String?          // เลข PO จากลูกค้า หรือสถานะ (เช่น RFM, รับงาน) — ตัวเลือกตั้งค่าได้ที่ appliesTo = CUSTOMER_PO
   poDate          DateTime?        // วันที่ PO
   quotationId     String?
   quotation       Quotation?       @relation(fields: [quotationId], references: [id])

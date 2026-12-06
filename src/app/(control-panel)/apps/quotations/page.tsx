@@ -54,9 +54,13 @@ type Quotation = {
 	validDays: number;
 	projectName?: string | null;
 	totalAmount: number;
+	vatAmount?: number | string | null;
 	status: string;
 	customerGroupId: string;
 	customerGroup?: { groupName: string } | null;
+	branch?: { name: string } | null;
+	contactPerson?: string | null;
+	contactPhone?: string | null;
 };
 
 const PAGE_SIZE = 10;
@@ -65,6 +69,8 @@ const LIVE = ['DRAFT', 'SENT', 'APPROVED'];
 const validUntil = (q: Quotation) => new Date(new Date(q.date).getTime() + (q.validDays || 30) * DAY);
 const daysLeft = (q: Quotation) => Math.ceil((validUntil(q).getTime() - Date.now()) / DAY);
 const isSoon = (q: Quotation) => q.status === 'SENT' && daysLeft(q) >= 0 && daysLeft(q) <= 7;
+/** มูลค่าก่อน VAT = ยอดสุทธิ - VAT */
+const beforeVat = (q: Quotation) => Number(q.totalAmount) - Number(q.vatAmount ?? 0);
 const sum = (a: Quotation[]) => a.reduce((s, q) => s + Number(q.totalAmount), 0);
 const PERIODS = [
 	{ v: '3M', label: '3 เดือนล่าสุด', days: 92 },
@@ -147,11 +153,17 @@ function QuotationsList() {
 		setBusy(true);
 
 		try {
-			await sendJson(`/api/quotations/${x.id}`, 'PATCH', { status });
-			alert.showSuccess('เปลี่ยนสถานะแล้ว', `${x.quotationNumber} → ${qs.meta(status).label}`);
+			const res = await sendJson(`/api/quotations/${x.id}`, 'PATCH', { status });
+
+			alert.showSuccess(
+				'เปลี่ยนสถานะแล้ว',
+				res?.workOrder
+					? `${x.quotationNumber} → ${qs.meta(status).label} · สร้างใบสั่งงาน ${res.workOrder.woNumber} อัตโนมัติ`
+					: `${x.quotationNumber} → ${qs.meta(status).label}`
+			);
 			await refresh();
-		} catch {
-			alert.showError('เกิดข้อผิดพลาด', 'ไม่สามารถเปลี่ยนสถานะได้ กรุณาลองใหม่');
+		} catch (e) {
+			alert.showError('เกิดข้อผิดพลาด', e instanceof Error && e.message ? e.message : 'ไม่สามารถเปลี่ยนสถานะได้ กรุณาลองใหม่');
 		} finally {
 			setBusy(false);
 			setStatusFor(null);
@@ -191,13 +203,27 @@ function QuotationsList() {
 							onClick={() =>
 								downloadCsv(
 									'ใบเสนอราคา.csv',
-									['เลขที่', 'วันที่', 'ลูกค้า', 'โครงการ', 'มูลค่ารวม VAT', 'ยืนราคาถึง', 'สถานะ'],
+									[
+										'เลขที่',
+										'วันที่',
+										'ลูกค้า',
+										'สาขา',
+										'ผู้ติดต่อ',
+										'โทร',
+										'ชื่องาน',
+										'มูลค่าก่อน VAT',
+										'ยืนราคาถึง',
+										'สถานะ'
+									],
 									filtered.map((x) => [
 										num(x),
 										formatDateShort(x.date),
 										x.customerGroup?.groupName,
+										x.branch?.name,
+										x.contactPerson,
+										x.contactPhone,
 										x.projectName,
-										x.totalAmount,
+										beforeVat(x),
 										formatDateShort(validUntil(x)),
 										qs.meta(x.status).label
 									])
@@ -331,36 +357,54 @@ function QuotationsList() {
 					columns={[
 						{
 							key: 'no',
-							header: 'เลขที่',
-							cell: (r) => (
-								<Link
-									href={`/apps/quotations/${r.id}`}
-									className="font-semibold whitespace-nowrap underline"
-								>
-									{num(r)}
-								</Link>
-							)
-						},
-						{
-							key: 'd',
-							header: 'วันที่',
-							cell: (r) => <span className="whitespace-nowrap">{formatDateShort(r.date)}</span>
-						},
-						{
-							key: 'c',
-							header: 'ลูกค้า / โครงการ',
+							header: 'เลขที่ / วันที่',
 							cell: (r) => (
 								<TwoLine
-									title={r.customerGroup?.groupName ?? '-'}
-									sub={r.projectName}
+									title={
+										<Link
+											href={`/apps/quotations/${r.id}`}
+											className="font-semibold whitespace-nowrap underline"
+										>
+											{num(r)}
+										</Link>
+									}
+									sub={<span className="whitespace-nowrap">{formatDateShort(r.date)}</span>}
 								/>
 							)
 						},
 						{
+							key: 'c',
+							header: 'ลูกค้า / สาขา',
+							cell: (r) => (
+								<TwoLine
+									title={r.customerGroup?.groupName ?? '-'}
+									sub={r.branch?.name || undefined}
+								/>
+							)
+						},
+						{
+							key: 'p',
+							header: 'ชื่องาน',
+							cell: (r) => r.projectName || '-'
+						},
+						{
+							key: 'ct',
+							header: 'ผู้ติดต่อ / โทร',
+							cell: (r) =>
+								r.contactPerson || r.contactPhone ? (
+									<TwoLine
+										title={r.contactPerson || '-'}
+										sub={r.contactPhone ? <span className="whitespace-nowrap">{r.contactPhone}</span> : undefined}
+									/>
+								) : (
+									'-'
+								)
+						},
+						{
 							key: 'a',
-							header: 'มูลค่า (รวม VAT)',
+							header: 'มูลค่า (ก่อน VAT)',
 							money: true,
-							cell: (r) => <MoneyText value={r.totalAmount} />
+							cell: (r) => <MoneyText value={beforeVat(r)} />
 						},
 						{
 							key: 'v',

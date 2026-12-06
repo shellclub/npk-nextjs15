@@ -4,7 +4,10 @@ export type WorkOrder = {
 	id: string;
 	woNumber: string;
 	date: string;
+	customerWoNumber?: string | null;
+	customerWoDate?: string | null;
 	poNumber?: string | null;
+	notes?: string | null;
 	poDate?: string | null;
 	startDate?: string | null;
 	endDate?: string | null;
@@ -23,7 +26,9 @@ export type WorkOrder = {
 		projectName?: string | null;
 		subtotal?: number | null;
 		totalAmount?: number | null;
+		vatAmount?: number | string | null;
 		customerGroup: { groupName: string };
+		branch?: { name: string } | null;
 	} | null;
 	team?: { teamName: string; leaderName: string } | null;
 	branch?: { name: string } | null;
@@ -54,3 +59,10 @@ export const dateInput = (v?: string | null) => (v ? new Date(v).toISOString().s
 export const WARRANTY_PRESETS = [3, 6, 12, 24] as const;
 
 export { addMonthsISO } from '@/lib/add-months';
+
+/** เลขที่ระบบออกให้เองอัตโนมัติ (WO-YYMMDD-XXX) ไม่ใช่เลข WO ของลูกค้า */
+const AUTO_WO = /^WO-\d{6}-\d{3}$/;
+
+/** ค่าที่แสดงในช่อง WO: เลข/สถานะที่ระบุไว้ → ไม่ก็เลข WO ที่กรอกตอนสร้าง (ไม่ใช่เลขอัตโนมัติ) → ไม่มีเลย = '' */
+export const customerWoValue = (w: Pick<WorkOrder, 'woNumber' | 'customerWoNumber'>) =>
+	w.customerWoNumber || (AUTO_WO.test(w.woNumber) ? '' : w.woNumber);

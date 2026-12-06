@@ -46,11 +46,23 @@ const EMPTY = { name: '', code: '', color: SWATCHES[7].color, bgColor: SWATCHES[
 export default function WorkOrderStatusesPage() {
 	const alert = useAlert();
 	const qc = useQueryClient();
-	const [scope, setScope] = useState<'WO' | 'QUOTATION'>('WO');
+	const [scope, setScope] = useState<'WO' | 'QUOTATION' | 'CUSTOMER_WO' | 'CUSTOMER_PO'>('WO');
 	const { data, isLoading } = useApi<WOStatus[]>(`/api/work-order-statuses?appliesTo=${scope}`);
-	const { data: wos } = useApi<{ status: string }[]>(scope === 'WO' ? '/api/work-orders' : '/api/quotations');
+	const { data: wos } = useApi<{ status: string; customerWoNumber?: string | null; poNumber?: string | null }[]>(
+		scope === 'QUOTATION' ? '/api/quotations' : '/api/work-orders'
+	);
 	const list = useMemo(() => (Array.isArray(data) ? data : []), [data]);
-	const used = useMemo(() => new Set((Array.isArray(wos) ? wos : []).map((w) => w.status)), [wos]);
+	// ชุด WO/PO ลูกค้าเก็บเป็นข้อความชื่อตัวเลือก จึงเทียบด้วยชื่อ ส่วนชุดอื่นเทียบด้วยรหัสสถานะ
+	const used = useMemo(
+		() =>
+			new Set(
+				(Array.isArray(wos) ? wos : []).map((w) =>
+					scope === 'CUSTOMER_WO' ? w.customerWoNumber : scope === 'CUSTOMER_PO' ? w.poNumber : w.status
+				)
+			),
+		[wos, scope]
+	);
+	const isUsed = (s: WOStatus) => used.has(scope.startsWith('CUSTOMER_') ? s.name : s.code);
 	const [form, setForm] = useState(EMPTY);
 	const [editing, setEditing] = useState<WOStatus | null>(null);
 	const [del, setDel] = useState<WOStatus | null>(null);
@@ -119,7 +131,7 @@ export default function WorkOrderStatusesPage() {
 		<>
 			<PageHeader
 				title="ตั้งค่าสถานะ WO"
-				subtitle="กำหนดชื่อ สี และลำดับของสถานะ ที่ใช้ทั้งระบบ (แยกชุดสถานะใบสั่งงานกับใบเสนอราคา)"
+				subtitle="กำหนดชื่อ สี และลำดับของสถานะ ที่ใช้ทั้งระบบ (แยกชุดสถานะใบสั่งงาน ใบเสนอราคา และตัวเลือกช่อง WO / PO ของลูกค้า)"
 				actions={
 					<Segmented
 						label="ชุดสถานะ"
@@ -130,7 +142,9 @@ export default function WorkOrderStatusesPage() {
 						}}
 						options={[
 							{ value: 'WO', label: 'สถานะใบสั่งงาน' },
-							{ value: 'QUOTATION', label: 'สถานะใบเสนอราคา' }
+							{ value: 'QUOTATION', label: 'สถานะใบเสนอราคา' },
+							{ value: 'CUSTOMER_WO', label: 'ตัวเลือกช่อง WO' },
+							{ value: 'CUSTOMER_PO', label: 'ตัวเลือกช่อง PO' }
 						]}
 					/>
 				}
@@ -225,11 +239,11 @@ export default function WorkOrderStatusesPage() {
 										</IconButton>
 										<IconButton
 											aria-label={
-												used.has(s.code)
+												isUsed(s)
 													? `ลบ ${s.name} ไม่ได้ เพราะมีงานใช้อยู่`
 													: `ลบ ${s.name}`
 											}
-											disabled={used.has(s.code)}
+											disabled={isUsed(s)}
 											onClick={() => setDel(s)}
 										>
 											<Trash2 size={18} />

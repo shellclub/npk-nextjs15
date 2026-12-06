@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import prisma from '@/lib/prisma';
+import { nextWoNumber } from '@/lib/work-order-number';
 import { computeQuotationTotals, normalizeQuotationItemsForSave } from '@/lib/quotation-line-items';
 
 // GET /api/quotations/[id] — Get single quotation with items
@@ -45,9 +46,43 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
 
 			if (!known) return NextResponse.json({ error: 'ไม่รู้จักสถานะนี้' }, { status: 400 });
 
-			const updated = await prisma.quotation.update({ where: { id }, data: { status: body.status } });
+			const result = await prisma.$transaction(async (tx) => {
+				const q = await tx.quotation.findUnique({
+					where: { id },
+					include: { workOrders: { where: { status: { not: 'CANCELLED' } } } }
+				});
 
-			return NextResponse.json(updated);
+				if (!q) return { error: 'Quotation not found', code: 404 } as const;
+				// ย้อนสถานะได้อิสระ: WO ที่สร้างไปแล้วคงไว้ให้แก้ไข/ยกเลิกเองที่หน้าใบสั่งงาน
+
+				const existingWo = q.workOrders[0];
+
+				const quotation = await tx.quotation.update({ where: { id }, data: { status: body.status } });
+				let workOrder = null;
+
+				// อนุมัติ → สร้างใบสั่งงานอัตโนมัติ (ไม่สร้างซ้ำ)
+				if (body.status === 'APPROVED' && !existingWo) {
+					workOrder = await tx.workOrder.create({
+						data: {
+							woNumber: await nextWoNumber(tx),
+							quotationId: q.id,
+							branchId: q.branchId,
+							date: new Date(),
+							description: q.projectName,
+							totalAmount: q.totalAmount,
+							status: 'PENDING',
+							workflowType: 'QUOTE_FIRST',
+							createdById: q.createdById
+						}
+					});
+				}
+
+				return { quotation, workOrder } as const;
+			});
+
+			if ('error' in result) return NextResponse.json({ error: result.error }, { status: result.code });
+
+			return NextResponse.json({ ...result.quotation, workOrder: result.workOrder });
 		}
 
 		// Check if quotation exists
