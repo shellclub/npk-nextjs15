@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import prisma from '@/lib/prisma';
+import { rememberTeamLeader } from '@/lib/team-leader';
 
 // GET /api/work-orders/[id] — Get single work order
 export async function GET(_req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
@@ -53,6 +54,8 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
 
 		if (body.teamName !== undefined) data.teamName = body.teamName || null;
 
+		if (body.leaderName !== undefined) data.leaderName = body.leaderName?.trim() || null;
+
 		if (body.poNumber !== undefined) data.poNumber = body.poNumber || null;
 
 		if (body.customerWoNumber !== undefined) data.customerWoNumber = body.customerWoNumber || null;
@@ -74,6 +77,9 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
 		if (body.warrantyMonths !== undefined)
 			data.warrantyMonths = body.warrantyMonths ? Number(body.warrantyMonths) : null;
 
+		if (body.retentionPercent !== undefined)
+			data.retentionPercent = body.retentionPercent ? Number(body.retentionPercent) : null;
+
 		if (body.retentionAmount !== undefined)
 			data.retentionAmount = body.retentionAmount ? Number(body.retentionAmount) : null;
 
@@ -90,6 +96,8 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
 				team: { select: { teamName: true, leaderName: true } }
 			}
 		});
+
+		await rememberTeamLeader(prisma, updated.teamId, updated.leaderName);
 
 		return NextResponse.json(updated);
 	} catch (error) {

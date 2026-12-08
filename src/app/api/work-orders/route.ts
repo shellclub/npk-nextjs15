@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import prisma from '@/lib/prisma';
 import { nextWoNumber } from '@/lib/work-order-number';
+import { rememberTeamLeader } from '@/lib/team-leader';
 
 // GET /api/work-orders — List all work orders
 export async function GET(request: NextRequest) {
@@ -36,12 +37,14 @@ export async function GET(request: NextRequest) {
 						vatPercent: true,
 						vatAmount: true,
 						totalAmount: true,
+						contactPerson: true,
+						contactPhone: true,
 						customerGroup: { select: { groupName: true } },
 						branch: { select: { name: true } }
 					}
 				},
 				branch: true,
-				team: { select: { teamName: true, leaderName: true } },
+				team: { select: { teamName: true, leaderName: true, members: { select: { name: true } } } },
 				createdBy: { select: { name: true } },
 				purchaseOrders: { select: { id: true, poNumber: true, totalAmount: true, status: true } },
 				invoices: {
@@ -105,12 +108,14 @@ export async function POST(request: NextRequest) {
 				branchId: body.branchId || null,
 				teamId: body.teamId || null,
 				teamName: body.teamName || null,
+				leaderName: body.leaderName?.trim() || null,
 				date: new Date(body.date || now),
 				startDate: body.startDate ? new Date(body.startDate) : null,
 				endDate: body.endDate ? new Date(body.endDate) : null,
 				warrantyStartDate: body.warrantyStartDate ? new Date(body.warrantyStartDate) : null,
 				warrantyEndDate: body.warrantyEndDate ? new Date(body.warrantyEndDate) : null,
 				warrantyMonths: body.warrantyMonths ? Number(body.warrantyMonths) : null,
+				retentionPercent: body.retentionPercent ? Number(body.retentionPercent) : null,
 				retentionAmount: body.retentionAmount ? Number(body.retentionAmount) : null,
 				description: body.description || null,
 				totalAmount: body.totalAmount || 0,
@@ -126,6 +131,8 @@ export async function POST(request: NextRequest) {
 				team: true
 			}
 		});
+
+		await rememberTeamLeader(prisma, workOrder.teamId, workOrder.leaderName);
 
 		return NextResponse.json(workOrder, { status: 201 });
 	} catch (error) {

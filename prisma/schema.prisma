@@ -141,8 +141,20 @@ model TechnicianTeam {
   updatedAt     DateTime        @updatedAt
 
   members       TeamMember[]
+  leaders       TeamLeader[]
   workOrders    WorkOrder[]
   purchaseOrders PurchaseOrder[]
+}
+
+// หัวหน้าช่างของทีม (1 ทีมมีหลายคน) — เพิ่มอัตโนมัติเมื่อพิมพ์ชื่อใหม่ตอนสร้าง/แก้ WO
+model TeamLeader {
+  id        String         @id @default(cuid())
+  name      String
+  teamId    String
+  team      TechnicianTeam @relation(fields: [teamId], references: [id], onDelete: Cascade)
+  createdAt DateTime       @default(now())
+
+  @@unique([teamId, name])
 }
 
 model TeamMember {
@@ -246,13 +258,15 @@ model WorkOrder {
   teamId          String?
   team            TechnicianTeam?  @relation(fields: [teamId], references: [id])
   teamName        String?          // ชื่อทีมช่าง (กรอกเอง)
+  leaderName      String?          // หัวหน้าช่างที่เลือกสำหรับงานนี้
   date            DateTime         // วันที่ WO
   startDate       DateTime?        // วันเริ่มงาน
   endDate         DateTime?        // วันสิ้นสุดงาน
   warrantyStartDate DateTime?      // วันเริ่มประกัน
   warrantyEndDate   DateTime?      // วันสิ้นสุดประกัน
   warrantyMonths    Int?           // ระยะเวลาประกัน (เดือน) เช่น 3, 6, 12
-  retentionAmount   Decimal?       @db.Decimal(12, 2) // เงินประกันผลงาน ก่อน VAT (กรอกเอง)
+  retentionPercent  Decimal?       @db.Decimal(5, 2)  // % เงินประกันผลงานที่เลือก
+  retentionAmount   Decimal?       @db.Decimal(12, 2) // เงินประกันผลงาน ก่อน VAT (คำนวณจาก % หรือกรอกเอง)
   customerPO      String?          // เลข PO/WO ของลูกค้า (legacy)
   description     String?          // รายละเอียดงาน
   totalAmount     Decimal          @default(0) @db.Decimal(12, 2)

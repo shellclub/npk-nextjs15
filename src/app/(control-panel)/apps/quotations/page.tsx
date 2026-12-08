@@ -374,18 +374,13 @@ function QuotationsList() {
 						},
 						{
 							key: 'c',
-							header: 'ลูกค้า / สาขา',
+							header: 'ลูกค้า / ชื่องาน',
 							cell: (r) => (
 								<TwoLine
-									title={r.customerGroup?.groupName ?? '-'}
-									sub={r.branch?.name || undefined}
+									title={[r.customerGroup?.groupName, r.branch?.name].filter(Boolean).join(' · ') || '-'}
+									sub={r.projectName || undefined}
 								/>
 							)
-						},
-						{
-							key: 'p',
-							header: 'ชื่องาน',
-							cell: (r) => r.projectName || '-'
 						},
 						{
 							key: 'ct',

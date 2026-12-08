@@ -3,11 +3,12 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { useAlert } from '@/components/shared/AlertProvider';
-import { DateInput, Button, Dialog, Field, Input, Select, Textarea } from '@/components/ui';
+import { DateInput, Button, ComboInput, Dialog, Field, Input, Select, Textarea } from '@/components/ui';
+import { formatMoney } from '@/lib/format';
 import { sendJson, useApi } from '@/lib/use-api';
 import { WARRANTY_PRESETS, WORKFLOW_TYPES, addMonthsISO, dateInput, type StatusConfig, type WorkOrder } from './types';
 
-type Team = { id: string; teamName: string };
+type Team = { id: string; teamName: string; leaderName?: string; leaders?: { id: string; name: string }[] };
 type Quotation = {
 	id: string;
 	quotationNumber: string;
@@ -19,6 +20,10 @@ type Quotation = {
 };
 type Customer = { id: string; groupName: string };
 
+/** % เงินประกันผลงานที่เลือกได้เร็ว (อื่นๆ = กรอกเอง) */
+const RETENTION_PRESETS = [3, 5, 10] as const;
+const round2 = (n: number) => Math.round(n * 100) / 100;
+
 const today = () => new Date().toISOString().split('T')[0];
 const blank = {
 	woNumber: '',
@@ -29,16 +34,30 @@ const blank = {
 	poDate: '',
 	teamId: '',
 	teamName: '',
+	leaderName: '',
 	statusCode: '',
 	startDate: '',
 	endDate: '',
 	warrantyStartDate: '',
 	warrantyEndDate: '',
 	warrantyMonths: '',
-	retentionAmount: 0,
+	retentionPercent: '',
+	retentionCustom: false,
 	totalAmount: 0,
 	description: ''
 };
+
+/** ค่าตั้งต้น % เงินประกัน: ใช้ที่บันทึกไว้ ไม่มีก็คำนวณย้อนจากยอดเงินที่เคยกรอก */
+function retentionInit(wo: WorkOrder) {
+	const total = Number(wo.totalAmount) || 0;
+	const amount = Number(wo.retentionAmount) || 0;
+	const pct = Number(wo.retentionPercent) || (total > 0 && amount > 0 ? round2((amount / total) * 100) : 0);
+
+	return {
+		retentionPercent: pct ? String(pct) : '',
+		retentionCustom: pct > 0 && !(RETENTION_PRESETS as readonly number[]).includes(pct)
+	};
+}
 
 /** สร้าง/แก้ไข WO ใน dialog เดียว (mode = create | edit) */
 export function WorkOrderDialog({
@@ -88,18 +107,24 @@ export function WorkOrderDialog({
 				poDate: dateInput(wo.poDate),
 				teamId: wo.teamId || '',
 				teamName: wo.teamName || wo.team?.teamName || '',
+				leaderName: wo.leaderName || '',
 				statusCode: wo.status,
 				startDate: dateInput(wo.startDate),
 				endDate: dateInput(wo.endDate),
 				warrantyStartDate: dateInput(wo.warrantyStartDate),
 				warrantyEndDate: dateInput(wo.warrantyEndDate),
 				warrantyMonths: wo.warrantyMonths ? String(wo.warrantyMonths) : '',
-				retentionAmount: Number(wo.retentionAmount) || 0,
+				...retentionInit(wo),
 				totalAmount: Number(wo.totalAmount) || 0,
 				description: wo.description || ''
 			});
 		} else {
 			setF({ ...blank, quotationId: initialQuotationId || '' });
+			// ใส่เลข WO อัตโนมัติเป็นค่าตั้งต้น (แก้ไขเองได้)
+			fetch('/api/work-orders/next-number')
+				.then((r) => (r.ok ? r.json() : null))
+				.then((d) => d?.woNumber && setF((p) => (p.woNumber ? p : { ...p, woNumber: d.woNumber })))
+				.catch(() => undefined);
 		}
 	}, [open, mode, wo, initialQuotationId]);
 
@@ -134,13 +159,12 @@ export function WorkOrderDialog({
 	}
 
 	function pickWorkflow(v: string) {
-		// เลข WO key เองเฉพาะกรณีได้รับ WO ก่อน — กรณีอื่นให้ระบบ run เลขอัตโนมัติ
-		setF((p) => ({ ...p, workflowType: v, woNumber: v === 'WO_FIRST' ? p.woNumber : '' }));
+		setF((p) => ({ ...p, workflowType: v }));
 	}
 
 	function pickTeam(id: string) {
 		const t = teams.find((x) => x.id === id);
-		setF((p) => ({ ...p, teamId: id, teamName: t?.teamName ?? '' }));
+		setF((p) => ({ ...p, teamId: id, teamName: t?.teamName ?? '', leaderName: t?.leaderName ?? '' }));
 	}
 
 	async function save() {
@@ -162,13 +186,15 @@ export function WorkOrderDialog({
 					poDate: f.poDate || null,
 					teamId: f.teamId || null,
 					teamName: f.teamName || null,
+					leaderName: f.leaderName || null,
 					status: f.statusCode,
 					startDate: f.startDate || null,
 					endDate: f.endDate || null,
 					warrantyStartDate: f.warrantyStartDate || null,
 					warrantyEndDate: f.warrantyEndDate || null,
 					warrantyMonths: f.warrantyMonths ? Number(f.warrantyMonths) : null,
-					retentionAmount: f.retentionAmount || null,
+					retentionPercent: retPct || null,
+					retentionAmount: retAmount || null,
 					totalAmount: f.totalAmount,
 					description: f.description || null
 				});
@@ -182,6 +208,7 @@ export function WorkOrderDialog({
 					quotationId: f.quotationId || undefined,
 					teamId: f.teamId || undefined,
 					teamName: f.teamName || undefined,
+					leaderName: f.leaderName || undefined,
 					status: f.statusCode,
 					workflowType: f.workflowType,
 					startDate: f.startDate || undefined,
@@ -189,7 +216,8 @@ export function WorkOrderDialog({
 					warrantyStartDate: f.warrantyStartDate || undefined,
 					warrantyEndDate: f.warrantyEndDate || undefined,
 					warrantyMonths: f.warrantyMonths ? Number(f.warrantyMonths) : undefined,
-					retentionAmount: f.retentionAmount || undefined,
+					retentionPercent: retPct || undefined,
+					retentionAmount: retAmount || undefined,
 					totalAmount: f.totalAmount,
 					description: f.description || undefined,
 					createdById: 'system'
@@ -228,6 +256,13 @@ export function WorkOrderDialog({
 	}
 
 	const create = mode === 'create';
+	const retPct = Number(f.retentionPercent) || 0;
+	const retAmount = round2((f.totalAmount * retPct) / 100);
+	const leaderOptions = useMemo(() => {
+		const t = teams.find((x) => x.id === f.teamId);
+
+		return Array.from(new Set([t?.leaderName, ...(t?.leaders ?? []).map((l) => l.name)].filter(Boolean) as string[]));
+	}, [teams, f.teamId]);
 
 	return (
 		<>
@@ -270,15 +305,15 @@ export function WorkOrderDialog({
 								hint={
 									f.workflowType === 'WO_FIRST'
 										? 'กรอกเลข WO ที่ลูกค้าให้มา พร้อมวันที่ WO'
-										: 'ระบบสร้างเลขอัตโนมัติ'
+										: 'ระบบใส่เลขอัตโนมัติให้ แก้ไขเองได้ (ถ้าเว้นว่างระบบจะออกเลขให้ตอนบันทึก)'
 								}
 							>
 								{(id) => (
 									<Input
 										id={id}
 										value={f.woNumber}
-										disabled={f.workflowType !== 'WO_FIRST'}
-										placeholder={f.workflowType === 'WO_FIRST' ? '' : 'WO-YYMMDD-XXX (อัตโนมัติ)'}
+										placeholder="WO-YYMMDD-XXX"
+
 										onChange={(e) => set('woNumber', e.target.value)}
 									/>
 								)}
@@ -425,6 +460,25 @@ export function WorkOrderDialog({
 							)}
 						</Field>
 					)}
+					<Field
+						label="หัวหน้าทีม"
+						hint={
+							f.teamId
+								? 'เลือกจากรายการ หรือพิมพ์ชื่อใหม่ ระบบจะจำชื่อไว้ให้เลือกครั้งต่อไป'
+								: 'เลือกทีมก่อนเพื่อให้ระบบจำชื่อหัวหน้า'
+						}
+						className="sm:col-span-2"
+					>
+						{(id) => (
+							<ComboInput
+								id={id}
+								value={f.leaderName}
+								onChange={(v) => set('leaderName', v)}
+								options={leaderOptions}
+								placeholder="ชื่อหัวหน้าช่าง"
+							/>
+						)}
+					</Field>
 					<Field label="วันเริ่มงาน">
 						{(id) => (
 							<DateInput
@@ -444,18 +498,57 @@ export function WorkOrderDialog({
 						)}
 					</Field>
 					<Field
-						label="เงินประกันผลงาน ก่อน VAT (บาท)"
-						hint="กรอกเอง (ยอดที่ลูกค้าหักไว้)"
+						label="เงินประกันผลงาน (% ของมูลค่างานก่อน VAT)"
+						hint={
+							retPct > 0
+								? `${retPct}% ของ ฿${formatMoney(f.totalAmount)} = ฿${formatMoney(retAmount)}`
+								: 'เลือก % ที่ลูกค้าหักไว้ ระบบคำนวณเป็นจำนวนเงินให้'
+						}
 						className="sm:col-span-2"
 					>
 						{(id) => (
-							<Input
-								id={id}
-								type="number"
-								min={0}
-								value={f.retentionAmount || ''}
-								onChange={(e) => set('retentionAmount', Number(e.target.value))}
-							/>
+							<div className="flex flex-wrap items-center gap-2">
+								<Select
+									id={id}
+									className="max-w-48"
+									value={f.retentionCustom ? 'custom' : f.retentionPercent}
+									onChange={(e) => {
+										const v = e.target.value;
+
+										setF((p) =>
+											v === 'custom'
+												? { ...p, retentionCustom: true }
+												: { ...p, retentionCustom: false, retentionPercent: v }
+										);
+									}}
+								>
+									<option value="">ไม่มีเงินประกัน</option>
+									{RETENTION_PRESETS.map((n) => (
+										<option
+											key={n}
+											value={n}
+										>
+											{n}%
+										</option>
+									))}
+									<option value="custom">อื่นๆ (กรอกเอง)</option>
+								</Select>
+								{f.retentionCustom && (
+									<Input
+										type="number"
+										min={0}
+										max={100}
+										step="0.01"
+										aria-label="เปอร์เซ็นต์เงินประกัน"
+										className="max-w-32"
+										value={f.retentionPercent}
+										onChange={(e) => set('retentionPercent', e.target.value)}
+									/>
+								)}
+								<output className="text-primary-ink font-semibold">
+									{retPct > 0 ? `= ฿${formatMoney(retAmount)}` : ''}
+								</output>
+							</div>
 						)}
 					</Field>
 					<Field label="วันเริ่มประกัน">

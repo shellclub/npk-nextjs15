@@ -10,7 +10,10 @@ export async function GET(request: NextRequest) {
 		const all = new URL(request.url).searchParams.get('all') === '1';
 		const teams = await prisma.technicianTeam.findMany({
 			where: all ? {} : { isActive: true },
-			include: { members: { select: { id: true, name: true, phone: true, idCard: true } } },
+			include: {
+				members: { select: { id: true, name: true, phone: true, idCard: true } },
+				leaders: { select: { id: true, name: true }, orderBy: { name: 'asc' } }
+			},
 			orderBy: { teamName: 'asc' }
 		});
 

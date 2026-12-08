@@ -467,7 +467,7 @@ function WorkOrdersList() {
 							columns={[
 								{
 									key: 'qt',
-									header: 'เลขที่ใบเสนอราคา',
+									header: 'เลขที่ใบเสนอราคา / วันที่',
 									cell: (r) => (
 										<TwoLine
 											title={
@@ -479,21 +479,27 @@ function WorkOrdersList() {
 													{r.quotation?.quotationNumber ?? '-'}
 												</Link>
 											}
-											sub={r.quotation?.customerGroup.groupName}
+											sub={
+												<span className="whitespace-nowrap">
+													{formatDateShort(r.quotation?.date ?? r.date)}
+												</span>
+											}
 										/>
 									)
 								},
 								{
-									key: 'b',
-									header: 'สาขา',
-									cell: (r) => r.branch?.name || r.quotation?.branch?.name || '-'
-								},
-								{
 									key: 'c',
-									header: 'ชื่อใบเสนอราคา',
+									header: 'ลูกค้า / ชื่องาน',
 									cell: (r) => (
 										<div>
-											{r.quotation?.projectName || r.description || '-'}
+											<TwoLine
+												title={
+													[r.quotation?.customerGroup.groupName, r.branch?.name || r.quotation?.branch?.name]
+														.filter(Boolean)
+														.join(' · ') || '-'
+												}
+												sub={r.quotation?.projectName || r.description || undefined}
+											/>
 											{r.workflowType && WORKFLOW_BADGE[r.workflowType] && (
 												<StatusBadge
 													className="mt-1 block w-fit"
@@ -505,10 +511,21 @@ function WorkOrdersList() {
 									)
 								},
 								{
-									key: 'a',
-									header: 'ก่อน VAT',
-									money: true,
-									cell: (r) => <MoneyText value={beforeVat(r)} />
+									key: 'ct',
+									header: 'ผู้ติดต่อ / โทร',
+									cell: (r) =>
+										r.quotation?.contactPerson || r.quotation?.contactPhone ? (
+											<TwoLine
+												title={r.quotation?.contactPerson || '-'}
+												sub={
+													r.quotation?.contactPhone ? (
+														<span className="whitespace-nowrap">{r.quotation.contactPhone}</span>
+													) : undefined
+												}
+											/>
+										) : (
+											'-'
+										)
 								},
 								{
 									key: 'wo',
@@ -566,10 +583,25 @@ function WorkOrdersList() {
 								},
 								{
 									key: 't',
-									header: 'ทีมช่าง',
-									cell: (r) =>
-										r.team?.teamName ||
-										r.teamName || <span className="text-ink-muted">ยังไม่มอบหมาย</span>
+									header: 'ทีมช่าง (หัวหน้าทีม / ลูกทีม)',
+									cell: (r) => {
+										const members = (r.team?.members ?? []).map((m) => m.name).join(', ');
+
+										return r.team ? (
+											<TwoLine
+												title={`${r.team.teamName} (${r.leaderName || r.team.leaderName})`}
+												sub={members || undefined}
+											/>
+										) : (
+											r.teamName || <span className="text-ink-muted">ยังไม่มอบหมาย</span>
+										);
+									}
+								},
+								{
+									key: 'a',
+									header: 'มูลค่าขาย',
+									money: true,
+									cell: (r) => <MoneyText value={beforeVat(r)} />
 								},
 								{
 									key: 'e',

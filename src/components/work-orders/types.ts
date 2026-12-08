@@ -17,6 +17,8 @@ export type WorkOrder = {
 	retentionAmount?: number | string | null;
 	teamId?: string | null;
 	teamName?: string | null;
+	leaderName?: string | null;
+	retentionPercent?: number | string | null;
 	description?: string | null;
 	totalAmount: number;
 	status: string;
@@ -24,13 +26,16 @@ export type WorkOrder = {
 	quotation?: {
 		quotationNumber: string;
 		projectName?: string | null;
+		date?: string | null;
+		contactPerson?: string | null;
+		contactPhone?: string | null;
 		subtotal?: number | null;
 		totalAmount?: number | null;
 		vatAmount?: number | string | null;
 		customerGroup: { groupName: string };
 		branch?: { name: string } | null;
 	} | null;
-	team?: { teamName: string; leaderName: string } | null;
+	team?: { teamName: string; leaderName: string; members?: { name: string }[] } | null;
 	branch?: { name: string } | null;
 	purchaseOrders?: { id: string; poNumber: string; totalAmount: number; status: string }[];
 	invoices?: { id: string; invoiceNumber: string; taxInvoice?: { id: string; taxInvoiceNumber: string } | null }[];
